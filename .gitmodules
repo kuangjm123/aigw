@@ -1,0 +1,6 @@
+[submodule "go-voy"]
+	path = go-voy
+	url = https://github.com/kuangjm123/go-voy.git
+[submodule "aigw-control-plane"]
+	path = aigw-control-plane
+	url = https://github.com/kuangjm123/aigw-control-plane.git
