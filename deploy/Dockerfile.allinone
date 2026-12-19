@@ -1,0 +1,36 @@
+# Single-container All-in-One image combining:
+# - aigw-control-plane (ADS :18010, Usage :18011, Billing :18012, CA :18013, API :18080)
+# - aigw-console (standalone Web UI :18081)
+# - govoy-agent + govoy data plane (:10080, :10443, :9901, :15020, :15021)
+FROM golang:1.26-alpine AS builder
+WORKDIR /src
+
+COPY go-voy ./go-voy
+COPY aigw-control-plane ./aigw-control-plane
+
+RUN cd /src/aigw-control-plane && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aigw-control-plane ./cmd/aigw-control-plane && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aigw-console ./cmd/aigw-console && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/aigwctl ./cmd/aigwctl
+
+RUN cd /src/go-voy && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/govoy ./cmd/govoy && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/govoy-agent ./cmd/govoy-agent
+
+FROM alpine:3.21
+RUN apk add --no-cache ca-certificates tzdata && \
+    mkdir -p /etc/aigw /etc/govoy /var/lib/aigw/ca /var/lib/govoy/outbox/usage /var/lib/govoy/outbox/billing /var/run/govoy
+
+COPY --from=builder /out/aigw-control-plane /usr/local/bin/aigw-control-plane
+COPY --from=builder /out/aigw-console /usr/local/bin/aigw-console
+COPY --from=builder /out/aigwctl /usr/local/bin/aigwctl
+COPY --from=builder /out/govoy /usr/local/bin/govoy
+COPY --from=builder /out/govoy-agent /usr/local/bin/govoy-agent
+
+COPY aigw-control-plane/configs/control-plane.yaml /etc/aigw/control-plane.yaml
+COPY go-voy/configs/docker-bootstrap.yaml /etc/govoy/bootstrap.yaml
+COPY deploy/all-in-one-entrypoint.sh /usr/local/bin/all-in-one-entrypoint.sh
+RUN chmod +x /usr/local/bin/all-in-one-entrypoint.sh
+
+EXPOSE 10080 10443 9901 15020 15021 18010 18011 18012 18013 18080 18081
+ENTRYPOINT ["/usr/local/bin/all-in-one-entrypoint.sh"]

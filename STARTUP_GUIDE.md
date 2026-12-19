@@ -4,7 +4,7 @@
 > - **控制面** `aigw-control-plane/`(管理 API + Web 控制台 + xDS ADS 配置下发)
 > - **数据面** `go-voy/`(govoy 进程,AI 请求网关)
 >
-> 验证状态:§3–§4 的命令已在 Windows(PowerShell)+ Go 1.27 环境实际运行验证;§5–§6 基于仓库内部署资产(chart / CRD / controller 源码)逐一核实撰写,尚未在本机完整演练。
+> 验证状态:§3–§4 的命令已在 Windows(PowerShell)+ Go 1.26 环境实际运行验证;§5–§6 基于仓库内部署资产(chart / CRD / controller 源码)逐一核实撰写。
 > 架构与实现细节另见 [CONTROL_PLANE_IMPLEMENTATION_GUIDE.md](CONTROL_PLANE_IMPLEMENTATION_GUIDE.md)。
 
 ---
@@ -17,7 +17,7 @@
 | 控制面 | | `0.0.0.0:18080`(HTTP) | REST 管理 API、Web 控制台、`/healthz` `/readyz` `/metrics` |
 | 数据面 | `govoy` | `0.0.0.0:10080`(HTTP) | AI 请求入口 |
 | 数据面 | | `127.0.0.1:9901`(HTTP) | 管理:`/stats` `/config_dump` `/clusters` `/xds` |
-| 预留 | — | `18011` / `18012`(gRPC) | UsageIngest / BillingIngest。**当前控制面尚未实现(C2 里程)**,数据面上报配置指向这两个端口但无人监听 |
+| 控制面 Ingest | `aigw-control-plane` | `18011` / `18012`(gRPC) | UsageIngest / BillingIngest 采集服务(由 `components: [ingest]` 启用),接收数据面用量与计费账本上报 |
 
 **连接关系**:govoy 启动后通过 ADS(18010)从控制面拉取配置;配置变更秒级热下发,无需重启数据面。
 
@@ -25,7 +25,7 @@
 
 ## 2. 环境要求
 
-- **Go 1.27+**(两个项目都是纯 Go,无 CGO 依赖)
+- **Go 1.26+**(两个项目都是纯 Go,无 CGO 依赖)
 - **Docker(可选)**:仅持久化 / 全栈模式需要;开发模式不依赖
 - PowerShell(Windows)或任意 POSIX shell;文档命令以 PowerShell 为主
 - **路径约定**:命令一律在工作区根目录执行(即包含 `aigw-control-plane` 与 `go-voy` 两个子项目的目录),全文不含任何本机绝对路径
@@ -157,7 +157,7 @@ docker compose -f aigw-control-plane\deploy\docker-compose.yml up -d --build
 
 ## 6. Kubernetes 部署(Helm)
 
-Helm chart 位于 `aigw-control-plane/deploy/helm/`(chart 名 `aigw`),一次安装控制面(组件 `api+ads+crd`)与多副本网关,含 ServiceAccount/Role、探针与 4 个 CRD。K8s 模式下**地址全部由 chart 自动接线** —— 网关 ADS 指向控制面 Service DNS,不存在 §5 compose 的 `127.0.0.1` 问题。
+Helm chart 位于 `aigw-control-plane/deploy/helm/`(chart 名 `aigw`),一次安装控制面(组件 `api+ads+ingest+crd`)与多副本网关,含 ServiceAccount/Role、探针与全部 8 套 CRD。K8s 模式下**地址全部由 chart 自动接线** —— 网关 ADS 指向控制面 Service DNS。
 
 ### 6.0 前置
 
@@ -247,10 +247,10 @@ spec:
   tlsEnabled: true
   aiProvider: openai
   aiBaseUrl: https://api.openai.com/v1
-  aiApiStyle: OPENAI
+  aiApiStyle: API_STYLE_OPENAI_CHAT_COMPLETIONS
   aiSupportsStreaming: true
   endpoints:
-    - { address: api.openai.com, port: 443 }
+    - { address: api.openai.com, port: 443, weight: 1, enabled: true }
 ```
 
 Apply 后控制面回写 status(subresource):`kubectl get aiclusters -o wide` 可见 `syncedRevision` 与 Conditions;配置经 ADS 热下发,网关无需重启。
@@ -259,7 +259,7 @@ Apply 后控制面回写 status(subresource):`kubectl get aiclusters -o wide` �
 
 ```powershell
 kubectl -n aigw-system get pods -w                        # 两个 Deployment 就绪
-kubectl -n aigw-system get aiclusters,aisecretbindings     # CR status:Ready=True、有 syncedRevision
+kubectl -n aigw-system get aiclusters,aisecretbindings     # CR status: Synced=True、有 syncedRevision
 kubectl port-forward -n aigw-system svc/aigw-aigw-control-plane 18080:18080
 Invoke-RestMethod http://127.0.0.1:18080/api/v1/nodes      # 两个网关 Pod 均 connected: true
 kubectl -n aigw-system get svc aigw-aigw-gateway            # LoadBalancer IP,入口 10080

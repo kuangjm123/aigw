@@ -1,3 +1,29 @@
 # IDE
 .idea/
 .vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Binaries & test artifacts
+*.exe
+*.out
+*.prof
+*.test
+coverage.*
+
+# Logs & local data
+logs/
+*.log
+*.db
+*.sqlite
+
+# Local secrets & overrides
+.env
+.env.*
+*.local.yaml
+*.pem
+*.key
