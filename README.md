@@ -33,9 +33,9 @@ git submodule update --init --recursive
 cd aigw-control-plane
 go run ./cmd/aigw-control-plane -c configs/control-plane.yaml
 
-# 终端 2：数据面（入口 10080 / 管理与 Prometheus /metrics 9901）
+# 终端 2：数据面（入口 10080 / 管理与 Prometheus /metrics 9901；无 Redis 开发配置）
 cd ..\go-voy
-go run ./cmd/govoy -c configs/ads-bootstrap.yaml
+go run ./cmd/govoy -c configs/aigw-dev-bootstrap.yaml
 ```
 
 启动后访问 Web 控制台 `http://127.0.0.1:18080` 配置团队、模型提供方与 VirtualKey，客户端请求发往 `http://127.0.0.1:10080/v1/chat/completions`。完整部署步骤见 [STARTUP_GUIDE.md](STARTUP_GUIDE.md)。

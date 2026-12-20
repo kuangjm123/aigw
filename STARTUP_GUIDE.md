@@ -44,9 +44,6 @@ cd aigw-control-plane
 go build ./...
 cd ..\go-voy
 go build ./...
-
-# govoy 的访问日志写到 go-voy\logs\,目录不存在会启动失败(.gitignore 不含此目录,新 clone 后需手动建)
-New-Item -ItemType Directory -Force -Path logs
 ```
 
 ### 3.1 启动控制面(终端 1)
@@ -61,20 +58,22 @@ go run ./cmd/aigw-control-plane -c configs/control-plane.yaml
 ```
 WARNING: no master_keys configured; generating ephemeral in-memory AES-256 key (DEV ONLY)
 WARNING: AIGW_POSTGRES_DSN is empty; running with IN-MEMORY config store (NON-PERSISTENT)
-aigw-control-plane started: instance=cp-node-01 mode=in-memory components=[api ads] ads=0.0.0.0:18010 http=0.0.0.0:18080
+aigw-control-plane started: instance=cp-node-01 mode=in-memory (NON-PERSISTENT) k8s_mode=false components=[api ads ingest] ads=0.0.0.0:18010 usage=0.0.0.0:18011 billing=0.0.0.0:18012 http=0.0.0.0:18080
 ```
 
 ### 3.2 启动数据面(终端 2,控制面就绪后再启)
 
 ```powershell
 cd go-voy
-go run ./cmd/govoy -c configs/ads-bootstrap.yaml
+go run ./cmd/govoy -c configs/aigw-dev-bootstrap.yaml
 ```
+
+> 说明:`aigw-dev-bootstrap.yaml` 已启用 `go_voy.filters.http.aigw` 过滤器、`ai_gateway`(订阅 `VirtualKey` / `TeamMember` 等资源并上报 Usage/Billing 到 `18011/18012`)以及 CORS,本地开发无需 Redis。原来的 `configs/ads-bootstrap.yaml` 仅用于验证纯 HTTP 动态代理(不含 AI 过滤器),不要用于 AI 网关联调。
 
 预期日志:
 
 ```
-go-voy 0.1.0 started: node=govoy-node-01 listeners=1 clusters=1 admin=127.0.0.1:9901 ads=true
+go-voy 0.1.0 started: node=govoy-node-01 listeners=1 clusters=0 admin=127.0.0.1:9901 ads=true
 ```
 
 > **启动顺序很重要**:govoy 的 ADS 首拉超时为 15s(`initial_fetch_timeout: 15s`)。若控制面未就绪,govoy会不断重试。
@@ -105,7 +104,10 @@ Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9901/stats
 
 ### 方式 A:Web 控制台(推荐手动调试)
 
-打开 http://127.0.0.1:18080,依次:建 Team → 录入厂商 API Key(Secrets)→ 配 Cluster / ProviderPool / Route → 给节点发 NodeGrant。
+打开 http://127.0.0.1:18080(开发模式未设 `AIGW_ADMIN_TOKEN` 时自动以平台超管 `dev-admin` 进入),依次:
+1. 在「模型提供方 & 密钥」中新增上游提供方(自动联动生成加密 Secret、Cluster、ProviderPool 与 `ai_routes` 路由);
+2. 在「团队 & VirtualKey」中新建团队、添加成员并签发 `vk_...` VirtualKey。
+
 保存后 ADS 自动热下发,govoy 无需重启。
 
 ### 方式 B:aigwctl(声明式,适合脚本化)
@@ -136,22 +138,14 @@ go run ./cmd/aigwctl apply -f path\to\manifests
 
 ## 5. 持久化全栈模式(Docker Compose)
 
-`aigw-control-plane/deploy/docker-compose.yml` 编排 PostgreSQL + Redis + 控制面 + govoy,
-配置读取环境变量 `AIGW_POSTGRES_DSN`、`AIGW_MASTER_KEY`(compose 内置开发默认值,生产必须覆盖):
+`aigw-control-plane/deploy/docker-compose.yml` 编排 PostgreSQL 16 + Redis 7 + 控制面(含内置 SPIFFE CA 与 Usage/Billing Ingest) + `govoy`(通过 `govoy-agent` 自动签发 mTLS 证书并挂载 `go-voy/configs/docker-bootstrap.yaml`),所有服务在 `aigw-net` 自定义网络内通过服务名 DNS(`control-plane` / `postgres` / `redis`)互通:
 
 ```powershell
 # 前置:启动 Docker Desktop 引擎
 docker compose -f aigw-control-plane\deploy\docker-compose.yml up -d --build
 ```
 
-**该模式当前存在两个已知问题,尚不可直接可用**:
-
-1. **地址硬编码 127.0.0.1**:compose 挂载的 `go-voy/configs/aigw-m6-bootstrap.yaml` 中,
-   ADS(`18010`)、Redis(`6379`)、Ingest(`18011/18012`)全部写死 `127.0.0.1`,
-   在容器内会指向 govoy 自身而非 `control-plane` / `redis` 服务。
-   **修复方式**:复制一份 bootstrap 并把地址改为服务名后再挂载,例如:
-   `ads: { address: control-plane:18010 }`、`redis: { address: redis:6379 }`。
-2. **C2 未实现**:即使地址改对,`18011/18012` 上行通道在控制面尚未实现,用量/账务上报无人接收(不影响转发主链路)。
+> 环境变量 `AIGW_POSTGRES_DSN`、`AIGW_MASTER_KEY`、`AIGW_JOIN_TOKEN` 在 compose 中均内置了开发默认值,生产环境必须通过环境变量覆盖。
 
 ---
 
@@ -269,7 +263,7 @@ kubectl -n aigw-system get svc aigw-aigw-gateway            # LoadBalancer IP,�
 
 | 项 | 说明 |
 |---|---|
-| 用量/账务上报 | 网关向 18011/18012 上报,但控制面 C2 未实现 —— 数据落本地 outbox(`/var/lib/govoy/outbox`,上限 64MB)持续重试,不影响转发主链路;长期运行需关注磁盘堆积 |
+| 用量/账务上报 | 网关向控制面 `18011/18012`(由 `components: [ingest]` 启用)上报,异常时暂存本地 outbox(`/var/lib/govoy/outbox`,上限 64MB)自动重试,不影响转发主链路 |
 | AiRoute / AiProviderPool CR | CRD 已定义、Controller 未接入(见 §6.3 范围说明),路由仍走管理 API |
 | Redis | `gateway.redis.enabled=true` 只渲染 govoy 侧地址(默认 `<release>-aigw-redis`),**chart 不部署 Redis 本身**;多副本网关共享限流/额度时需自备 |
 | helm upgrade 与 CRD | Helm 不会升级 `crds/` 目录中的 CRD,chart 升级后如 CRD 有变更需手动 `kubectl apply -f aigw-control-plane\deploy\helm\crds\aigw-crds.yaml`;`helm uninstall` 也不会删除 CRD |
@@ -300,14 +294,12 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
 |---|---|
 | 控制面启动时两条 `WARNING`(临时主密钥 / IN-MEMORY) | 正常。内存开发模式预期行为。要持久化走 §5;要固定主密钥设 `AIGW_MASTER_KEY`(32 字节 hex) |
 | govoy 日志反复 `ads: initial fetch incomplete after 15s; required types still missing, retrying` | 控制面配置库为空,没有可下发的路由/集群。按 §4 录入配置后消失,**不是故障** |
-| 入口 10080 返回 503 | 同上,空配置库无路由可匹配。配置下发后恢复 |
+| 入口 10080 返回 503 (`no cluster `) | 检查数据面是否误用了 `configs/ads-bootstrap.yaml`(缺少 `go_voy.filters.http.aigw` 与 `ai_gateway`),应改用 `configs/aigw-dev-bootstrap.yaml`;若已是该配置,则先按 §4 在控制台配置模型提供方使 `ai_routes` 生效 |
 | `go run` 首次启动很久 | 正在编译依赖树。先执行 §3.0 的 `go build ./...` 预热 |
-| govoy 启动失败、报日志文件错误 | `go-voy\logs\` 目录不存在,执行 §3.0 创建(Windows 上 git 不会签出空目录) |
 | Docker 命令报 `open //./pipe/dockerDesktopLinuxEngine: not found` | Docker Desktop 引擎未运行,先启动 Docker Desktop 再执行 compose |
-| K8s 网关 Pod 持续报 usage/billing 上报失败 | C2 未实现(§1),数据面写本地 outbox 重试,不影响转发主链路(§6.5) |
 | `helm upgrade` 后 CRD 变更不生效 | Helm 不升级 `crds/` 目录下的 CRD,需手动 `kubectl apply -f aigw-control-plane\deploy\helm\crds\aigw-crds.yaml` |
 | kind 导入镜像后 Pod 仍 ImagePullBackOff | 确认 `--set xxx.image.tag` 与导入的镜像 tag 一致(`IfNotPresent` 按名字+tag 匹配) |
-| 想改端口 | 控制面改 `configs/control-plane.yaml` 的 `server.ads_address / http_address`;数据面改 `configs/ads-bootstrap.yaml`;两边 ADS 地址保持一致 |
+| 想改端口 | 控制面改 `configs/control-plane.yaml` 的 `server.ads_address / http_address`;数据面改 `configs/aigw-dev-bootstrap.yaml`;两边 ADS 地址保持一致 |
 
 ---
 
