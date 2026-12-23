@@ -23,8 +23,7 @@ git submodule update --init --recursive
 ## 文档
 
 - [STARTUP_GUIDE.md](STARTUP_GUIDE.md) —— 开发（内存）/ Docker Compose / Kubernetes 三种模式的启动步骤、验证清单与 FAQ
-- [CONTROL_PLANE_IMPLEMENTATION_GUIDE.md](CONTROL_PLANE_IMPLEMENTATION_GUIDE.md) —— 控制面架构、数据模型、密钥安全设计与实施路线图
-- [ARCHITECTURE_REVIEW_AND_IMPROVEMENTS.md](ARCHITECTURE_REVIEW_AND_IMPROVEMENTS.md) —— 架构评审、开源生态对标分析与 M7–M10 演进记录
+- [K8S_KAFKA_INTEGRATION_GUIDE.md](K8S_KAFKA_INTEGRATION_GUIDE.md) —— Kubernetes 生产环境对接外部 Kafka 运维指南
 
 ## 快速启动（开发模式）
 

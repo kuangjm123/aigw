@@ -1,7 +1,6 @@
 # Kubernetes 生产环境 Kafka 对接指南
 
 > 适用范围：通过 Helm Chart（`aigw-control-plane/deploy/helm/`）部署 AI Gateway 并对接集群内或云上外部 Kafka。
-> 实现架构详见：[KAFKA_IMPLEMENTATION_GUIDE.md](KAFKA_IMPLEMENTATION_GUIDE.md)。
 
 ---
 

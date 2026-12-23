@@ -5,7 +5,6 @@
 > - **数据面** `go-voy/`(govoy 进程,AI 请求网关)
 >
 > 验证状态:§3–§4 的命令已在 Windows(PowerShell)+ Go 1.26 环境实际运行验证;§5–§6 基于仓库内部署资产(chart / CRD / controller 源码)逐一核实撰写。
-> 架构与实现细节另见 [CONTROL_PLANE_IMPLEMENTATION_GUIDE.md](CONTROL_PLANE_IMPLEMENTATION_GUIDE.md)。
 
 ---
 
@@ -121,7 +120,7 @@ cd aigw-control-plane
 # 1) 录入厂商密钥(值从文件读,避免进 shell 历史)
 go run ./cmd/aigwctl secret set openai-main --kind=GENERIC --purpose=PROVIDER_CREDENTIAL --from-file=key.txt
 
-# 2) 声明式发布(manifest 格式见实现指南 §9.1;先 diff 预览再 apply)
+# 2) 声明式发布(先 diff 预览再 apply)
 go run ./cmd/aigwctl diff  -f path\to\manifests
 go run ./cmd/aigwctl apply -f path\to\manifests
 
@@ -267,7 +266,7 @@ kubectl -n aigw-system get svc aigw-aigw-gateway            # LoadBalancer IP,�
 | AiRoute / AiProviderPool CR | CRD 已定义、Controller 未接入(见 §6.3 范围说明),路由仍走管理 API |
 | Redis | `gateway.redis.enabled=true` 只渲染 govoy 侧地址(默认 `<release>-aigw-redis`),**chart 不部署 Redis 本身**;多副本网关共享限流/额度时需自备 |
 | helm upgrade 与 CRD | Helm 不会升级 `crds/` 目录中的 CRD,chart 升级后如 CRD 有变更需手动 `kubectl apply -f aigw-control-plane\deploy\helm\crds\aigw-crds.yaml`;`helm uninstall` 也不会删除 CRD |
-| 通道安全 | ADS 与上报默认明文(`insecure: true`),同 §3;生产按实现指南 §12.1 配置 `grpc_tls` |
+| 通道安全 | ADS 与上报默认明文(`insecure: true`),同 §3;生产环境请配置 `grpc_tls`(mTLS) |
 
 ---
 
@@ -305,6 +304,6 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
 
 ## 9. 相关文档
 
-- [CONTROL_PLANE_IMPLEMENTATION_GUIDE.md](CONTROL_PLANE_IMPLEMENTATION_GUIDE.md) —— 控制面架构、数据模型与 C0–C5 路线图(含 §9.1 manifest 格式)
+- [K8S_KAFKA_INTEGRATION_GUIDE.md](K8S_KAFKA_INTEGRATION_GUIDE.md) —— Kubernetes 生产环境对接外部 Kafka 运维指南
 - `go-voy/README.md` —— 数据面项目说明
-- `go-voy/docs/` —— 数据面设计文档(CONTROL_PLANE_INTERACTION.md 等)
+- `go-voy/docs/CONTROL_PLANE_INTERACTION.md` —— 数据面与控制面交互契约
