@@ -2,6 +2,10 @@
 set -eu
 
 export AIGW_MODE="${AIGW_MODE:-standalone}"
+export AIGW_HTTP_PORT="${AIGW_HTTP_PORT:-${GATEWAY_HTTP_PORT:-10080}}"
+export AIGW_HTTPS_PORT="${AIGW_HTTPS_PORT:-${GATEWAY_HTTPS_PORT:-10443}}"
+export AIGW_DATA_PLANE_URL="${AIGW_DATA_PLANE_URL:-http://127.0.0.1:${AIGW_HTTP_PORT}}"
+export AIGW_PUBLIC_DATA_PLANE_URL="${AIGW_PUBLIC_DATA_PLANE_URL:-}"
 export AIGW_CA_ENABLED="${AIGW_CA_ENABLED:-true}"
 export AIGW_CA_DATA_DIR="${AIGW_CA_DATA_DIR:-/var/lib/aigw/ca}"
 # DEV ONLY defaults — override AIGW_JOIN_TOKEN and AIGW_MASTER_KEY via env in production.

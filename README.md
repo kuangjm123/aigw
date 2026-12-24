@@ -23,6 +23,7 @@ git submodule update --init --recursive
 ## 文档
 
 - [STARTUP_GUIDE.md](STARTUP_GUIDE.md) —— 开发（内存）/ Docker Compose / Kubernetes 三种模式的启动步骤、验证清单与 FAQ
+- [PORT_CONFIGURATION_GUIDE.md](PORT_CONFIGURATION_GUIDE.md) —— 各部署模式修改端口、内外入口分离与 xDS LDS 动态监听指南
 - [K8S_KAFKA_INTEGRATION_GUIDE.md](K8S_KAFKA_INTEGRATION_GUIDE.md) —— Kubernetes 生产环境对接外部 Kafka 运维指南
 
 ## 快速启动（开发模式）

@@ -298,12 +298,13 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
 | Docker 命令报 `open //./pipe/dockerDesktopLinuxEngine: not found` | Docker Desktop 引擎未运行,先启动 Docker Desktop 再执行 compose |
 | `helm upgrade` 后 CRD 变更不生效 | Helm 不升级 `crds/` 目录下的 CRD,需手动 `kubectl apply -f aigw-control-plane\deploy\helm\crds\aigw-crds.yaml` |
 | kind 导入镜像后 Pod 仍 ImagePullBackOff | 确认 `--set xxx.image.tag` 与导入的镜像 tag 一致(`IfNotPresent` 按名字+tag 匹配) |
-| 想改端口 | 控制面改 `configs/control-plane.yaml` 的 `server.ads_address / http_address`;数据面改 `configs/aigw-dev-bootstrap.yaml`;两边 ADS 地址保持一致 |
+| 想改端口 | 详见 [PORT_CONFIGURATION_GUIDE.md](PORT_CONFIGURATION_GUIDE.md)（支持 `AIGW_HTTP_PORT` / Helm `values.yaml` / xDS LDS 动态监听热切） |
 
 ---
 
 ## 9. 相关文档
 
+- [PORT_CONFIGURATION_GUIDE.md](PORT_CONFIGURATION_GUIDE.md) —— 各部署模式修改端口、内外入口分离与 xDS LDS 动态监听指南
 - [K8S_KAFKA_INTEGRATION_GUIDE.md](K8S_KAFKA_INTEGRATION_GUIDE.md) —— Kubernetes 生产环境对接外部 Kafka 运维指南
 - `go-voy/README.md` —— 数据面项目说明
 - `go-voy/docs/CONTROL_PLANE_INTERACTION.md` —— 数据面与控制面交互契约
