@@ -78,7 +78,6 @@ curl http://127.0.0.1:10080/v1/chat/completions \
 
 - [**STARTUP_GUIDE.md**](STARTUP_GUIDE.md) — 本地开发、Docker Compose 与 Kubernetes 三种模式的完整启动与验证手册
 - [**PORT_CONFIGURATION_GUIDE.md**](PORT_CONFIGURATION_GUIDE.md) — 端口规划、内外网入口分离与动态 Listener 监听配置
-- [**K8S_KAFKA_INTEGRATION_GUIDE.md**](K8S_KAFKA_INTEGRATION_GUIDE.md) — Kubernetes 生产环境对接外部 Kafka 上报与消费指南
 
 ## 环境要求
 

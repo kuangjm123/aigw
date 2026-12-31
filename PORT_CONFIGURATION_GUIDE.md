@@ -164,7 +164,7 @@ helm upgrade --install aigw aigw-control-plane/deploy/helm \
 
 ### 6.1 开启数据面 LDS 模式
 
-数据面 `go-voy` 支持以**零静态 Listener** 启动，完全由控制面通过 Envoy v3 **LDS** 动态下发监听端口、SNI 与 TLS 证书：
+数据面 `go-voy` 支持以**零静态 Listener** 启动，完全由控制面通过纯 Delta ADS（单聚合 `govoy.aigw.v1.Resource` 中的 `listener/<name>` 动态监听资源，对应 `enable_lds` 开关）动态下发监听端口、SNI 与 TLS 证书：
 
 - **`govoy-agent`**：设置环境变量 `AIGW_ENABLE_LDS=true`（自动清空静态 Listener 并开启 `istio.ads.enable_lds: true`）。
 - **`govoy` 静态引导文件**：将 `static_resources.listeners` 留空或在 `istio.ads` 下设置 `enable_lds: true`。

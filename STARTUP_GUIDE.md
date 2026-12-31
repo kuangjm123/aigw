@@ -97,8 +97,8 @@ Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9901/stats
 
 ## 4. 让入口(10080)真正转发请求
 
-空配置库下数据面**没有可用的路由与上游**,入口请求返回 503,govoy 日志会持续出现
-`ads: initial fetch incomplete after 15s; required types still missing, retrying`。
+空配置库下数据面**没有可用的路由与上游**,入口请求返回 503;若首帧 Delta 同步尚未收到有效响应,govoy 日志会出现
+`ads: initial delta sync incomplete after 15s; retrying`。
 这表示链路本身正常,只差配置数据。两种方式录入:
 
 ### 方式 A:Web 控制台(推荐手动调试)
@@ -131,7 +131,7 @@ go run ./cmd/aigwctl apply -f path\to\manifests
 #   revisions list | rollback <rev>    配置版本与回滚
 ```
 
-配置生效标志:`nodes status` 中各资源类型 ACK 版本更新,govoy 日志不再报 `required types still missing`,入口 10080 可正常转发(用签发的 VirtualKey 请求测试)。
+配置生效标志:`nodes status` 中节点保持已连接且 ACK 版本更新,入口 10080 可正常转发(用签发的 VirtualKey 请求测试)。
 
 ---
 
@@ -185,7 +185,7 @@ release 名 `aigw` 时的安装产物:
 
 | 资源 | 名称 | 说明 |
 |---|---|---|
-| CRD × 4 | `*.aigw.govoy.io/v1alpha1` | AiCluster / AiProviderPool / AiRoute / AiSecretBinding,`helm install` 自动创建 |
+| CRD × 8 | `*.aigw.govoy.io/v1alpha1` | `AiSecretBinding` / `AiCluster` / `AiProviderPool` / `AiFallbackPolicy` / `AiRateLimitPolicy` / `AiQuotaPolicy` / `AiRoute` / `AiNodeGrant`,`helm install` 自动创建 |
 | 控制面 | `aigw-aigw-control-plane`(Deployment + ClusterIP Service) | 默认 1 副本,探针 `/healthz` `/readyz` |
 | 网关 | `aigw-aigw-gateway`(Deployment + LoadBalancer Service) | 默认 2 副本,`POD_NAME` 注入为 node.id,副本间节点 ID 不冲突 |
 | RBAC | ServiceAccount + 命名空间级 Role | 本命名空间 pods/services/secrets/endpointslices 读 + `aigw.govoy.io` 全部 CR 读写(含 status 回写) |
@@ -198,7 +198,7 @@ release 名 `aigw` 时的安装产物:
 
 ### 6.3 用 CRD 做声明式配置
 
-> **范围说明**:Controller 当前实际 reconcile **AiSecretBinding 与 AiCluster** 两种 CR;AiRoute / AiProviderPool 的 CRD 已定义但尚未接入 —— 路由与厂商池仍通过管理 API / `aigwctl` / Web 控制台配置(§4)。
+> **范围说明**:Controller 已接入全部 8 套 AIGW CRD(`AiSecretBinding` / `AiCluster` / `AiProviderPool` / `AiFallbackPolicy` / `AiRateLimitPolicy` / `AiQuotaPolicy` / `AiRoute` / `AiNodeGrant`),并支持 Kubernetes Gateway API(`Gateway` + `HTTPRoute`)自动翻译下发;同时仍可配合管理 API / `aigwctl` / Web 控制台使用(§4)。
 > CR 必须建在 **release 同命名空间**(Role 是命名空间级的)。
 
 `kubectl apply` 示例(字段与 `internal/crd` 单测同源,可直接照抄):
@@ -262,8 +262,7 @@ kubectl -n aigw-system get svc aigw-aigw-gateway            # LoadBalancer IP,�
 
 | 项 | 说明 |
 |---|---|
-| 用量/账务上报 | 网关向控制面 `18011/18012`(由 `components: [ingest]` 启用)上报,异常时暂存本地 outbox(`/var/lib/govoy/outbox`,上限 64MB)自动重试,不影响转发主链路 |
-| AiRoute / AiProviderPool CR | CRD 已定义、Controller 未接入(见 §6.3 范围说明),路由仍走管理 API |
+| 用量/账务上报 | 网关向控制面 `18011/18012`(或外部 Kafka)上报,异常时暂存本地 outbox(`/var/lib/govoy/outbox`,上限 64MB)自动重试,不影响转发主链路 |
 | Redis | `gateway.redis.enabled=true` 只渲染 govoy 侧地址(默认 `<release>-aigw-redis`),**chart 不部署 Redis 本身**;多副本网关共享限流/额度时需自备 |
 | helm upgrade 与 CRD | Helm 不会升级 `crds/` 目录中的 CRD,chart 升级后如 CRD 有变更需手动 `kubectl apply -f aigw-control-plane\deploy\helm\crds\aigw-crds.yaml`;`helm uninstall` 也不会删除 CRD |
 | 通道安全 | ADS 与上报默认明文(`insecure: true`),同 §3;生产环境请配置 `grpc_tls`(mTLS) |
@@ -292,7 +291,7 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
 | 现象 | 原因与处理 |
 |---|---|
 | 控制面启动时两条 `WARNING`(临时主密钥 / IN-MEMORY) | 正常。内存开发模式预期行为。要持久化走 §5;要固定主密钥设 `AIGW_MASTER_KEY`(32 字节 hex) |
-| govoy 日志反复 `ads: initial fetch incomplete after 15s; required types still missing, retrying` | 控制面配置库为空,没有可下发的路由/集群。按 §4 录入配置后消失,**不是故障** |
+| govoy 日志出现 `ads: initial delta sync incomplete after 15s; retrying` | 控制面尚未就绪或尚未完成首帧 Delta 同步。确认控制面正常并按 §4 录入配置后消失 |
 | 入口 10080 返回 503 (`no cluster `) | 检查数据面是否误用了 `configs/ads-bootstrap.yaml`(缺少 `go_voy.filters.http.aigw` 与 `ai_gateway`),应改用 `configs/aigw-dev-bootstrap.yaml`;若已是该配置,则先按 §4 在控制台配置模型提供方使 `ai_routes` 生效 |
 | `go run` 首次启动很久 | 正在编译依赖树。先执行 §3.0 的 `go build ./...` 预热 |
 | Docker 命令报 `open //./pipe/dockerDesktopLinuxEngine: not found` | Docker Desktop 引擎未运行,先启动 Docker Desktop 再执行 compose |
@@ -305,6 +304,5 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
 ## 9. 相关文档
 
 - [PORT_CONFIGURATION_GUIDE.md](PORT_CONFIGURATION_GUIDE.md) —— 各部署模式修改端口、内外入口分离与 xDS LDS 动态监听指南
-- [K8S_KAFKA_INTEGRATION_GUIDE.md](K8S_KAFKA_INTEGRATION_GUIDE.md) —— Kubernetes 生产环境对接外部 Kafka 运维指南
-- `go-voy/README.md` —— 数据面项目说明
-- `go-voy/docs/CONTROL_PLANE_INTERACTION.md` —— 数据面与控制面交互契约
+- [go-voy/README.md](go-voy/README.md) —— 数据面项目说明
+- [go-voy/docs/CONTROL_PLANE_INTERACTION.md](go-voy/docs/CONTROL_PLANE_INTERACTION.md) —— 数据面与控制面交互契约
